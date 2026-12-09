@@ -28,6 +28,30 @@ k3s のノードは 1 台なので、2 レプリカはノードの障害には�
 - Service URL には、クラスタ内の Service の DNS 名（`<service>.<namespace>.svc.cluster.local`）を書く
 - limnosrv の NodePort（30080）は、LAN のクライアントが直接つなぐためのものである。トンネルは NodePort を使わない
 
+## WAF のルール
+
+ゾーン `micheam.com` のカスタムルールで、limnosrv の MCP のエンドポイント（`/mcp`）への要求を Anthropic の送信元に限っている。
+ルールはダッシュボードで管理していて、このリポジトリには入らない。
+ダッシュボードのルールと、この節を一致させておく。
+
+| 項目 | 値 |
+| --- | --- |
+| 名前 | limno mcp: Anthropic only |
+| アクション | ブロック |
+
+式は次のとおり。
+
+```
+(http.host eq "limno.micheam.com" and starts_with(http.request.uri.path, "/mcp") and not ip.src in {160.79.104.0/21 153.61.208.0/20})
+```
+
+補足:
+
+- 送信元の範囲は、Anthropic が公開している [IP アドレスの一覧](https://platform.claude.com/docs/en/api/ip-addresses)の outbound に合わせている（2026-12-09 時点）。一覧が変わったら式を直す
+- この範囲は claude.ai のすべての利用者が共有するので、ルールは認証の代わりにならない。`/mcp` の認証は、limnosrv が MCP 専用の API キーで行う
+- 範囲の外から `/mcp` に要求すると、Cloudflare が HTML の 403 を返す。ホスト名は Cloudflare の IP アドレスに解決されるので、LAN の中から `https://limno.micheam.com/mcp` に要求しても同じ結果になる
+- `/mcp` 以外のパスへの要求は、このルールの対象にならない
+
 ## 初期構築
 
 ### 1. トンネルを作る
