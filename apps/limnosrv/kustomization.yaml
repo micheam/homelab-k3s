@@ -21,4 +21,4 @@ secretGenerator:
 images:
   - name: limnosrv
     newName: registry.home.lan:30500/limnosrv
-    newTag: ac21b88
+    newTag: 4e10c4f
