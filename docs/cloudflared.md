@@ -20,6 +20,7 @@ k3s のノードは 1 台なので、2 レプリカはノードの障害には�
 | ホスト名 | Service URL |
 | --- | --- |
 | limno.micheam.com | http://limnosrv.limno.svc.cluster.local:8080 |
+| need2buy.app | http://need2buy.need2buy.svc.cluster.local:8080 |
 
 補足:
 

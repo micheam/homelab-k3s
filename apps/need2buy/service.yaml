@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: need2buy
+  labels:
+    app: need2buy
+spec:
+  # 外へは Cloudflare Tunnel で出す。cloudflared はクラスタ内の DNS 名でつなぐので NodePort は要らない。
+  type: ClusterIP
+  selector:
+    app: need2buy
+  ports:
+  - port: 8080
+    targetPort: 8080
+    protocol: TCP
+    name: http
