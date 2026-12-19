@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: need2buy
+  labels:
+    app: need2buy
+spec:
+  # 1 つで動かす。ログインの途中経過と、同期の変更の知らせはプロセスのメモリにある。
+  replicas: 1
+  selector:
+    matchLabels:
+      app: need2buy
+  template:
+    metadata:
+      labels:
+        app: need2buy
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+      containers:
+      - name: need2buy
+        image: need2buy
+        # 設定は flag だけで渡す。--web-dir=/web はイメージの ENTRYPOINT が渡す。
+        args:
+        - --database-url-file=/secrets/database-url
+        - --public-url=https://need2buy.app
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        resources:
+          requests:
+            memory: "64Mi"
+            cpu: "50m"
+          limits:
+            memory: "256Mi"
+            cpu: "500m"
+        ports:
+        - containerPort: 8080
+          name: http
+        volumeMounts:
+        - name: secrets
+          mountPath: /secrets
+          readOnly: true
+        # 起動時にマイグレーションを当ててから listen する。その間に liveness で再起動されないよう、
+        # 起動の完了を最大 2 分待つ。DB につながらなければサーバーは終了し、Pod が再起動する。
+        startupProbe:
+          tcpSocket:
+            port: 8080
+          periodSeconds: 5
+          failureThreshold: 24
+        livenessProbe:
+          tcpSocket:
+            port: 8080
+          periodSeconds: 10
+        # / はビルド済みの画面の index.html を返す。
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 8080
+          periodSeconds: 5
+      volumes:
+      - name: secrets
+        secret:
+          secretName: need2buy-secrets
+          items:
+          - key: DATABASE_URL
+            path: database-url
