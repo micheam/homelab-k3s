@@ -4,12 +4,16 @@ set -euo pipefail
 # ============================================================================
 # 共有 PostgreSQL に、アプリ用のロールとデータベースを払い出す
 #
-# Usage: ./scripts/postgres/provision.sh <app-dir>
+# Usage: ./scripts/postgres/provision.sh <app-dir> [schema]
 #   例: ./scripts/postgres/provision.sh limnosrv
+#       ./scripts/postgres/provision.sh need2buy need2buy
 #
 # apps/<app-dir>/secrets.env の DATABASE_URL から、ロール名・パスワード・データベース名を取る。
 # ロールが無ければ作り、あればパスワードを DATABASE_URL に合わせる。
-# データベースが無ければ、そのロールを所有者として作る。スキーマはアプリが作る。
+# schema を省くと、データベースが無ければ、そのロールを所有者として作る。スキーマはアプリが作る。
+# schema を渡すと、データベースが無ければ postgres を所有者として作り、そのスキーマが無ければ
+# ロールを所有者として作る。ロールはデータベースへの CREATE 権限を持たず、スキーマの中にだけ表を作れる。
+# どちらも、データベースやスキーマが既にあれば所有者は変えない。
 # ============================================================================
 
 # --- 設定 -------------------------------------------------------------------
@@ -36,7 +40,8 @@ urldecode() {
 
 # --- メイン ------------------------------------------------------------------
 app_dir="${1:-}"
-[ -n "${app_dir}" ] || die "Usage: $0 <app-dir>  (例: $0 limnosrv)"
+schema="${2:-}"
+[ -n "${app_dir}" ] || die "Usage: $0 <app-dir> [schema]  (例: $0 limnosrv)"
 
 secrets="${REPO_ROOT}/apps/${app_dir}/secrets.env"
 [ -f "${secrets}" ] || die "${secrets} がありません。先に scripts/setup/init-local.sh で復号してください"
@@ -54,15 +59,31 @@ pg_pod=$(kubectl get pod -n "${PG_NAMESPACE}" -l app=postgres --field-selector=s
     -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
 [ -n "${pg_pod}" ] || die "PostgreSQL が起動していません。先に scripts/postgres/setup.sh を実行してください"
 
-info "ロール ${role} とデータベース ${db} を払い出す"
 # 値は SQL に埋め込まず psql 変数で渡し、format() の %I / %L で引用する
-kubectl_node exec -i -n "${PG_NAMESPACE}" "${pg_pod}" -- \
-    psql -U postgres -v ON_ERROR_STOP=1 -v role="${role}" -v pass="${pass}" -v db="${db}" <<'SQL'
+if [ -z "${schema}" ]; then
+    info "ロール ${role} とデータベース ${db} を払い出す"
+    kubectl_node exec -i -n "${PG_NAMESPACE}" "${pg_pod}" -- \
+        psql -U postgres -v ON_ERROR_STOP=1 -v role="${role}" -v pass="${pass}" -v db="${db}" <<'SQL'
 SELECT format('CREATE ROLE %I LOGIN', :'role')
   WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'role') \gexec
 SELECT format('ALTER ROLE %I LOGIN PASSWORD %L', :'role', :'pass') \gexec
 SELECT format('CREATE DATABASE %I OWNER %I', :'db', :'role')
   WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db') \gexec
 SQL
+else
+    # データベースは postgres が持ち、ロールにはスキーマだけを持たせる
+    info "ロール ${role}、データベース ${db}、スキーマ ${schema} を払い出す"
+    kubectl_node exec -i -n "${PG_NAMESPACE}" "${pg_pod}" -- \
+        psql -U postgres -v ON_ERROR_STOP=1 -v role="${role}" -v pass="${pass}" -v db="${db}" -v schema="${schema}" <<'SQL'
+SELECT format('CREATE ROLE %I LOGIN', :'role')
+  WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'role') \gexec
+SELECT format('ALTER ROLE %I LOGIN PASSWORD %L', :'role', :'pass') \gexec
+SELECT format('CREATE DATABASE %I', :'db')
+  WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'db') \gexec
+\connect :db
+SELECT format('CREATE SCHEMA %I AUTHORIZATION %I', :'schema', :'role')
+  WHERE NOT EXISTS (SELECT FROM pg_namespace WHERE nspname = :'schema') \gexec
+SQL
+fi
 
 info "払い出し完了: ${role}@${db}"
