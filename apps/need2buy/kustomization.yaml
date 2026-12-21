@@ -18,4 +18,4 @@ secretGenerator:
 images:
   - name: need2buy
     newName: registry.home.lan:30500/need2buy
-    newTag: efa1177
+    newTag: 9c40c80
